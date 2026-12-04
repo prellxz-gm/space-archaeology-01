@@ -264,9 +264,21 @@ function drawMap(g, now) {
     const isSel = sys.id === state.selected;
     const isNb = nb.indexOf(sys.id) >= 0;
     if (isCur) {
-      g.strokeStyle = 'rgba(255, 210, 122, 0.7)';
-      g.lineWidth = 2;
-      g.beginPath(); g.arc(x, y, sys.size * 0.62 + 12 + Math.sin(now / 500) * 2, 0, 6.283); g.stroke();
+      /* Bright halo around the CURRENT node: a soft gold glow plus a bold
+         pulsing ring, so the ship's home system is unmistakable even at
+         thumbnail size. The ship parks just outside this ring. */
+      const haloR = sys.size * 0.62 + 16 + Math.sin(now / 500) * 2;
+      const haloGlow = g.createRadialGradient(x, y, sys.size * 0.62, x, y, haloR + 18);
+      haloGlow.addColorStop(0, 'rgba(255, 210, 122, 0.30)');
+      haloGlow.addColorStop(1, 'rgba(255, 210, 122, 0)');
+      g.fillStyle = haloGlow;
+      g.beginPath(); g.arc(x, y, haloR + 18, 0, 6.283); g.fill();
+      g.strokeStyle = 'rgba(255, 210, 122, 0.95)';
+      g.lineWidth = 3;
+      g.beginPath(); g.arc(x, y, haloR, 0, 6.283); g.stroke();
+      g.strokeStyle = 'rgba(255, 210, 122, 0.4)';
+      g.lineWidth = 1.5;
+      g.beginPath(); g.arc(x, y, haloR + 6, 0, 6.283); g.stroke();
     }
     if (isSel) {
       g.strokeStyle = '#5fe8c8';
@@ -282,12 +294,19 @@ function drawMap(g, now) {
     g.fillStyle = isNb || isCur ? '#f2f6ff' : '#b9c6ee';
     const nameY = y + sys.size * 0.62 + 18;
     g.fillText(sys.name, x, nameY);
-    /* Key legend: the 1-9 key that selects this system, beside its name. */
+    /* Key legend: the 1-9 key that selects this system, beside its name.
+       Opaque dark pill behind the number, drawn on top of the arc and the
+       selection ring: those lines pass behind this spot, so the number
+       must sit above them, never under them. */
     const keyNo = SYSTEMS.indexOf(sys) + 1;
     const nameW = g.measureText(sys.name).width;
-    g.fillStyle = '#7c93d6';
-    g.font = 'bold 11px system-ui, sans-serif';
-    g.fillText(String(keyNo), x - nameW / 2 - 13, nameY);
+    const nx = x - nameW / 2 - 13;
+    g.fillStyle = 'rgba(8, 10, 30, 0.9)';
+    roundRect(g, nx - 8, nameY - 11, 16, 14, 4);
+    g.fill();
+    g.fillStyle = '#dbe4ff';
+    g.font = 'bold 12px system-ui, sans-serif';
+    g.fillText(String(keyNo), nx, nameY);
     if (sys.fragment && hasRelic(sys.id)) {
       g.fillStyle = '#ffd27a';
       g.font = 'bold 13px system-ui, sans-serif';
@@ -324,8 +343,9 @@ function drawMap(g, now) {
     }
   } else {
     /* Parked: sit to the LEFT of the planet, clear of the slingshot arc and
-       its label, so the ship reads as its own object. */
-    sx -= 48;
+       its label, so the ship reads as its own object. Offset grows with the
+       bigger ship so its tail never covers the current system's key number. */
+    sx -= 66;
   }
   drawShip(g, sx, sy, angle);
   /* "YOU" tag above the ship: a judge cannot mistake it for a route arrow. */
@@ -361,9 +381,17 @@ function drawSidePanel(g) {
   roundRect(g, x, y, w, h, 12);
   g.fill(); g.stroke();
   const sel = state.selected ? systemById(state.selected) : systemById(state.current);
+  /* Eyebrow names what this panel is: the SELECTED system, never the
+     current location (that is "NOW:" in the HUD). When the selected system
+     happens to be the current one, say so. textAlign must be left here:
+     the map loop leaves it centred, which would spill the eyebrow past
+     the panel's left edge. */
+  g.textAlign = 'left';
+  g.fillStyle = '#9fb4e8';
+  g.font = 'bold 11px system-ui, sans-serif';
+  g.fillText(sel.id === state.current ? 'CURRENT SYSTEM' : 'SELECTED SYSTEM', x + 18, y + 16);
   g.fillStyle = '#ffd27a';
   g.font = 'bold 19px Georgia, serif';
-  g.textAlign = 'left';
   g.fillText(sel.name.toUpperCase(), x + 18, y + 32);
   drawPlanetArt(g, sel, x + w - 52, y + 48, 26, 0);
   g.fillStyle = '#9fb4e8';
@@ -407,12 +435,27 @@ function drawSidePanel(g) {
       g.fillText('SLINGSHOT past the Maw: only ' + sl + ' fuel', x + 18, cy);
       cy += 26;
       const boxY = cy;
-      g.strokeStyle = state.slingshot ? '#e8b34b' : '#5f7fc9';
-      g.lineWidth = 2;
-      g.strokeRect(x + 18, boxY, 20, 20);
+      const bx = x + 18;
+      /* CHECKED must read at thumbnail size: a solid gold fill with a bold
+         dark tick. Unchecked stays a clearly empty box on a dark fill. */
       if (state.slingshot) {
-        g.fillStyle = '#e8b34b';
-        g.fillRect(x + 22, boxY + 4, 12, 12);
+        g.fillStyle = '#ffd75e';
+        g.fillRect(bx, boxY, 20, 20);
+        g.strokeStyle = '#241708';
+        g.lineWidth = 3.5;
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+        g.beginPath();
+        g.moveTo(bx + 4, boxY + 10.5);
+        g.lineTo(bx + 8.5, boxY + 15);
+        g.lineTo(bx + 16, boxY + 5.5);
+        g.stroke();
+      } else {
+        g.fillStyle = 'rgba(8, 10, 30, 0.6)';
+        g.fillRect(bx, boxY, 20, 20);
+        g.strokeStyle = '#5f7fc9';
+        g.lineWidth = 2;
+        g.strokeRect(bx, boxY, 20, 20);
       }
       g.fillStyle = '#dbe4ff';
       g.font = '14px system-ui, sans-serif';
@@ -440,11 +483,17 @@ function drawSidePanel(g) {
   g.fillStyle = '#ffd27a';
   g.font = 'bold 13px system-ui, sans-serif';
   g.fillText('MYSTERY BOARD', x + 18, cy);
-  cy += 20;
+  cy += 18;
   g.fillStyle = '#dbe4ff';
   g.font = '13px system-ui, sans-serif';
-  g.fillText(relicCount() + '/6 relics decoded  ·  ' + state.links.length + '/3 links found', x + 18, cy);
-  cy += 30;
+  g.fillText(relicCount() + '/6 relics decoded  ·  ' + state.links.length + '/3 links', x + 18, cy);
+  cy += 17;
+  /* The link step happens on the board, from decoded relics — say so here,
+     so "0/3 links" never reads as a second decode counter. */
+  g.fillStyle = '#9fb4e8';
+  g.font = '12px system-ui, sans-serif';
+  g.fillText('Open the board (B) to link relics', x + 18, cy);
+  cy += 22;
   drawButton(g, x + 18, cy, 170, 36, 'OPEN BOARD  (B)', true, false);
   hot(x + 18, cy, 170, 36, 'board', null);
   if (state.daysLeft <= 5) {
