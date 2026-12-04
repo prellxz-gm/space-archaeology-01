@@ -35,7 +35,7 @@ export function decodeGlyphClicked(puzzle, glyph) {
   } else {
     puzzle.attempts += 1;
     puzzle.entered = [];
-    puzzle.message = 'Wrong glyph — the sequence resets. Watch again.';
+    puzzle.message = 'Wrong glyph — the sequence resets, and the surge costs 1 fuel. Watch again.';
     puzzle.phase = 'watch';
     puzzle.flashIndex = -1;
   }

@@ -9,7 +9,7 @@ Starlight Relics — chart a galaxy as a cosmic archaeologist: slingshot past a 
 ## Run it
 
 ```sh
-npx serve game
+python3 -m http.server 8000 --directory game
 ```
 
 ---

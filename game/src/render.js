@@ -1,12 +1,13 @@
 /* All canvas drawing: nebula galaxy, star systems, ship, HUD, panels, board, title. */
 
 import {
-  VIEW_W, VIEW_H, SYSTEMS, systemById, RELIC_TOTAL, ENDING_STORY, GLYPHS, MAX_FUEL,
+  VIEW_W, VIEW_H, SYSTEMS, systemById, RELIC_TOTAL, ENDING_STORY, GLYPHS, MAX_FUEL, START_DAYS,
 } from './config.js';
 import { state, relicCount, isThroneOpen, travelCostTo, hasRelic } from './state.js';
 import { baseFuelCost, slingshotFuelCost, slingshotAvailable, neighboursOf } from './galaxy.js';
 import { arcPathPoints, pointOnRoute, easeTravel } from './travel.js';
 import { linkKey } from './board.js';
+import { drawPlanetArt } from './planet-art.js';
 import { makeStarfield, makeNebulae, mulberry32 } from './random.js';
 
 export const hotspots = [];
@@ -68,7 +69,6 @@ function drawButton(g, x, y, w, h, label, enabled, accent) {
   g.textBaseline = 'middle';
   g.fillText(label, x + w / 2, y + h / 2 + 1);
   g.restore();
-  if (enabled) hot(x, y, w, h, 'button', label);
   return { x, y, w, h };
 }
 
@@ -102,120 +102,6 @@ function drawStarfield(g, now) {
   }
 }
 
-function drawPlanetArt(g, sys, cx, cy, r, now) {
-  g.save();
-  g.translate(cx, cy);
-  if (sys.kind === 'blackhole') {
-    const glow = g.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 2.4);
-    glow.addColorStop(0, 'rgba(183, 140, 255, 0.55)');
-    glow.addColorStop(1, 'rgba(183, 140, 255, 0)');
-    g.fillStyle = glow;
-    g.beginPath(); g.arc(0, 0, r * 2.4, 0, 6.283); g.fill();
-    g.save();
-    g.rotate(Math.sin(now / 2400) * 0.15);
-    g.strokeStyle = '#c9a7ff';
-    g.lineWidth = r * 0.28;
-    g.beginPath(); g.ellipse(0, 0, r * 1.7, r * 0.55, 0, 0, 6.283); g.stroke();
-    g.strokeStyle = '#7a4fd0';
-    g.lineWidth = r * 0.12;
-    g.beginPath(); g.ellipse(0, 0, r * 2.1, r * 0.7, 0, 0, 6.283); g.stroke();
-    g.restore();
-    g.fillStyle = '#050208';
-    g.beginPath(); g.arc(0, 0, r * 0.8, 0, 6.283); g.fill();
-    g.strokeStyle = '#e8d8ff';
-    g.lineWidth = 1.5;
-    g.beginPath(); g.arc(0, 0, r * 0.8, 0, 6.283); g.stroke();
-  } else if (sys.kind === 'gate') {
-    const glow = g.createRadialGradient(0, 0, 0, 0, 0, r * 2.2);
-    glow.addColorStop(0, 'rgba(255, 210, 122, 0.8)');
-    glow.addColorStop(1, 'rgba(255, 210, 122, 0)');
-    g.fillStyle = glow;
-    g.beginPath(); g.arc(0, 0, r * 2.2, 0, 6.283); g.fill();
-    g.fillStyle = '#fff3cf';
-    g.beginPath(); g.arc(0, 0, r * 0.7, 0, 6.283); g.fill();
-    g.strokeStyle = 'rgba(255, 210, 122, 0.9)';
-    g.lineWidth = 2;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * 6.283 + now / 9000;
-      g.beginPath();
-      g.moveTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9);
-      g.lineTo(Math.cos(a) * r * 1.5, Math.sin(a) * r * 1.5);
-      g.stroke();
-    }
-  } else {
-    const grad = g.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.1, 0, 0, r);
-    grad.addColorStop(0, sys.color);
-    grad.addColorStop(1, '#1a1430');
-    g.fillStyle = grad;
-    g.beginPath(); g.arc(0, 0, r, 0, 6.283); g.fill();
-    g.fillStyle = 'rgba(255,255,255,0.16)';
-    g.beginPath(); g.ellipse(-r * 0.3, -r * 0.45, r * 0.55, r * 0.3, -0.5, 0, 6.283); g.fill();
-    if (sys.kind === 'deadworld') {
-      g.fillStyle = 'rgba(20, 16, 10, 0.55)';
-      for (let i = 0; i < 5; i++) {
-        g.beginPath(); g.arc(-r * 0.5 + i * r * 0.28, r * 0.25, r * 0.13, 0, 6.283); g.fill();
-      }
-      g.strokeStyle = 'rgba(230, 220, 190, 0.7)';
-      g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(-r * 0.6, r * 0.55); g.lineTo(r * 0.2, r * 0.1); g.lineTo(r * 0.7, r * 0.45); g.stroke();
-    } else if (sys.kind === 'moon') {
-      g.strokeStyle = 'rgba(10, 10, 20, 0.8)';
-      g.lineWidth = 2.5;
-      g.beginPath(); g.moveTo(-r * 0.2, -r); g.lineTo(r * 0.1, 0); g.lineTo(-r * 0.4, r); g.stroke();
-      g.fillStyle = 'rgba(160, 180, 255, 0.5)';
-      g.beginPath(); g.arc(r * 0.55, r * 0.4, r * 0.18, 0, 6.283); g.fill();
-    } else if (sys.kind === 'signal') {
-      g.strokeStyle = 'rgba(95, 232, 200, 0.85)';
-      g.lineWidth = 1.5;
-      for (let i = 1; i <= 3; i++) {
-        g.beginPath(); g.arc(0, 0, r + i * 7, -0.6, 0.6); g.stroke();
-        g.beginPath(); g.arc(0, 0, r + i * 7, Math.PI - 0.6, Math.PI + 0.6); g.stroke();
-      }
-    } else if (sys.kind === 'fleet') {
-      g.fillStyle = '#2a1c12';
-      for (let i = 0; i < 4; i++) {
-        const a = -0.9 + i * 0.6;
-        g.save();
-        g.translate(Math.cos(a) * r * 1.15, Math.sin(a) * r * 1.15);
-        g.rotate(a + 1.57);
-        g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 6); g.lineTo(-5, 6); g.closePath(); g.fill();
-        g.restore();
-      }
-      g.fillStyle = 'rgba(224, 138, 90, 0.9)';
-      g.beginPath(); g.arc(0, 0, r * 0.22, 0, 6.283); g.fill();
-    } else if (sys.kind === 'vault') {
-      g.fillStyle = 'rgba(30, 20, 5, 0.8)';
-      g.fillRect(-r * 0.3, -r * 0.15, r * 0.6, r * 0.7);
-      g.strokeStyle = '#ffe1a0';
-      g.lineWidth = 2;
-      g.strokeRect(-r * 0.3, -r * 0.15, r * 0.6, r * 0.7);
-      g.beginPath(); g.arc(0, r * 0.2, r * 0.1, 0, 6.283); g.stroke();
-    } else if (sys.kind === 'ringed') {
-      g.strokeStyle = 'rgba(255, 190, 140, 0.9)';
-      g.lineWidth = 3;
-      g.beginPath(); g.ellipse(0, 0, r * 1.8, r * 0.5, -0.35, 0, 6.283); g.stroke();
-      g.strokeStyle = 'rgba(255, 190, 140, 0.4)';
-      g.lineWidth = 1.5;
-      g.beginPath(); g.ellipse(0, 0, r * 2.1, r * 0.62, -0.35, 0, 6.283); g.stroke();
-    } else if (sys.kind === 'throne') {
-      g.strokeStyle = 'rgba(201, 167, 255, 0.95)';
-      g.lineWidth = 2;
-      for (let i = -2; i <= 2; i++) {
-        g.beginPath();
-        g.moveTo(i * r * 0.35, -r * 0.7);
-        g.lineTo(i * r * 0.45, -r * 1.35);
-        g.stroke();
-      }
-      const glow = g.createRadialGradient(0, 0, 0, 0, 0, r * 2);
-      glow.addColorStop(0, 'rgba(201, 167, 255, 0.35)');
-      glow.addColorStop(1, 'rgba(201, 167, 255, 0)');
-      g.fillStyle = glow;
-      g.beginPath(); g.arc(0, 0, r * 2, 0, 6.283); g.fill();
-    }
-  }
-  g.restore();
-}
-
 function shipPosition() {
   if (state.traveling) {
     const from = systemById(state.traveling.from);
@@ -228,12 +114,21 @@ function shipPosition() {
 function drawShip(g, x, y, angle) {
   g.save();
   g.translate(x, y);
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, 36);
+  glow.addColorStop(0, 'rgba(255, 220, 140, 0.55)');
+  glow.addColorStop(1, 'rgba(255, 220, 140, 0)');
+  g.fillStyle = glow;
+  g.beginPath(); g.arc(0, 0, 36, 0, 6.283); g.fill();
   g.rotate(angle);
   g.fillStyle = '#ffe9b0';
-  g.beginPath(); g.moveTo(13, 0); g.lineTo(-9, -7); g.lineTo(-4, 0); g.lineTo(-9, 7); g.closePath(); g.fill();
+  g.beginPath(); g.moveTo(23, 0); g.lineTo(-14, -12); g.lineTo(-7, 0); g.lineTo(-14, 12); g.closePath(); g.fill();
   g.strokeStyle = '#e8b34b';
-  g.lineWidth = 1.5;
+  g.lineWidth = 2;
   g.stroke();
+  g.fillStyle = '#5fe8c8';
+  g.beginPath(); g.arc(7, 0, 4, 0, 6.283); g.fill();
+  g.fillStyle = 'rgba(255, 150, 60, 0.9)';
+  g.beginPath(); g.moveTo(-14, -5); g.lineTo(-22 - Math.random() * 5, 0); g.lineTo(-14, 5); g.closePath(); g.fill();
   g.restore();
 }
 
@@ -250,7 +145,7 @@ function drawHUD(g) {
   g.fillText('STARLIGHT RELICS', 16, 29);
   g.fillStyle = '#9fb4e8';
   g.font = '13px system-ui, sans-serif';
-  g.fillText('cosmic archaeology', 218, 30);
+  g.fillText('cosmic archaeology', 250, 30);
   const fuelW = 140;
   const fx = 420;
   g.fillStyle = '#c9d6ff';
@@ -274,12 +169,12 @@ function drawHUD(g) {
   g.font = '13px system-ui, sans-serif';
   g.fillText('NOW: ' + systemById(state.current).name.toUpperCase(), 880, 20);
   g.fillText('Click a system  ·  B board  ·  H help', 880, 42);
-  drawButton(g, 1120, 10, 44, 36, 'B', true, false);
-  drawButton(g, 1172, 10, 44, 36, '?', true, false);
-  drawButton(g, 1224, 10, 44, 36, state.muted ? 'X' : 'S', true, false);
-  hot(1120, 10, 44, 36, 'board', null);
-  hot(1172, 10, 44, 36, 'help', null);
-  hot(1224, 10, 44, 36, 'mute', null);
+  drawButton(g, 1096, 10, 44, 36, 'B', true, false);
+  drawButton(g, 1148, 10, 44, 36, '?', true, false);
+  drawButton(g, 1200, 10, 68, 36, state.muted ? 'MUTED' : 'SOUND', true, false);
+  if (state.screen !== 'decode') hot(1096, 10, 44, 36, 'board', null);
+  hot(1148, 10, 44, 36, 'help', null);
+  hot(1200, 10, 68, 36, 'mute', null);
 }
 
 function drawLogBar(g) {
@@ -343,7 +238,7 @@ function drawMap(g, now) {
       g.fillStyle = '#e8b34b';
       g.font = 'bold 13px system-ui, sans-serif';
       g.textAlign = 'center';
-      g.fillText('SLINGSHOT ARC — fuel saved', mapX(mid.x), mapY(mid.y) - 14);
+      g.fillText('SLINGSHOT ARC — fuel saved', mapX(mid.x), mapY(mid.y) - 30);
       g.textAlign = 'left';
     }
   }
@@ -371,7 +266,14 @@ function drawMap(g, now) {
     g.textAlign = 'center';
     g.textBaseline = 'alphabetic';
     g.fillStyle = isNb || isCur ? '#f2f6ff' : '#b9c6ee';
-    g.fillText(sys.name, x, y + sys.size * 0.62 + 18);
+    const nameY = y + sys.size * 0.62 + 18;
+    g.fillText(sys.name, x, nameY);
+    /* Key legend: the 1-9 key that selects this system, beside its name. */
+    const keyNo = SYSTEMS.indexOf(sys) + 1;
+    const nameW = g.measureText(sys.name).width;
+    g.fillStyle = '#7c93d6';
+    g.font = 'bold 11px system-ui, sans-serif';
+    g.fillText(String(keyNo), x - nameW / 2 - 13, nameY);
     if (sys.fragment && hasRelic(sys.id)) {
       g.fillStyle = '#ffd27a';
       g.font = 'bold 13px system-ui, sans-serif';
@@ -389,16 +291,29 @@ function drawMap(g, now) {
     hot(x - 34, y - 34, 68, 68, 'select', sys.id);
   }
   const ship = shipPosition();
-  let angle = 0;
+  let angle = -0.6;
+  let sx = mapX(ship.x);
+  let sy = mapY(ship.y);
   if (state.traveling) {
     const from = systemById(state.traveling.from);
     const to = systemById(state.traveling.to);
-    const p1 = pointOnRoute(from, to, Math.min(1, easeTravel(Math.min(1, state.travelT)) + 0.02), state.traveling.slingshot);
-    angle = Math.atan2(p1.y - ship.y, p1.x - ship.x);
-    g.fillStyle = 'rgba(255, 233, 176, 0.5)';
-    g.beginPath(); g.arc(mapX(ship.x), mapY(ship.y), 4 + Math.random() * 3, 0, 6.283); g.fill();
+    const tNow = easeTravel(Math.min(1, state.travelT));
+    const p1 = pointOnRoute(from, to, Math.min(1, tNow + 0.02), state.traveling.slingshot);
+    /* Heading from mapped (screen) coordinates, not world coordinates:
+       the map squashes x by 0.62 and y by 0.78. */
+    angle = Math.atan2(mapY(p1.y) - sy, mapX(p1.x) - sx);
+    /* Engine trail: fading dots along the route just travelled. */
+    for (let k = 1; k <= 8; k++) {
+      const tp = pointOnRoute(from, to, Math.max(0, tNow - k * 0.03), state.traveling.slingshot);
+      g.fillStyle = 'rgba(255, 200, 120, ' + Math.max(0, 0.55 - k * 0.06).toFixed(2) + ')';
+      g.beginPath(); g.arc(mapX(tp.x), mapY(tp.y), Math.max(1.5, 5.5 - k * 0.5), 0, 6.283); g.fill();
+    }
+  } else {
+    /* Parked: sit just off the planet so the ship reads as its own object. */
+    sx += 32;
+    sy -= 26;
   }
-  drawShip(g, mapX(ship.x), mapY(ship.y), angle);
+  drawShip(g, sx, sy, angle);
   for (const p of state.particles) {
     g.fillStyle = 'rgba(255, 210, 122, ' + Math.max(0, p.life) + ')';
     g.beginPath(); g.arc(mapX(p.x), mapY(p.y), 2.5, 0, 6.283); g.fill();
@@ -444,13 +359,10 @@ function drawSidePanel(g) {
       hot(x + 18, cy, 150, 40, 'refuel', null);
       cy += 52;
     }
-    if (sel.fragment && !hasRelic(sel.id)) {
-      drawButton(g, x + 18, cy, 200, 40, 'INVESTIGATE SITE', true, true);
+    if (sel.fragment) {
+      drawButton(g, x + 18, cy, 200, 40, hasRelic(sel.id) ? 'REVIEW SITE' : 'INVESTIGATE SITE', true, true);
       hot(x + 18, cy, 200, 40, 'investigate', null);
-    } else if (sel.fragment) {
-      g.fillStyle = '#9fb4e8';
-      g.font = '13px system-ui, sans-serif';
-      g.fillText('Fragment already pinned to the board.', x + 18, cy + 20);
+      cy += 52;
     }
   } else if (neighboursOf(cur).indexOf(sel.id) >= 0) {
     const cost = travelCostTo(sel.id);
@@ -481,7 +393,7 @@ function drawSidePanel(g) {
     }
     const ok = state.fuel >= cost && !state.traveling;
     drawButton(g, x + 18, cy, 200, 42, 'TRAVEL  (' + cost + ' fuel)', ok, true);
-    hot(x + 18, cy, 200, 42, 'travel', sel.id);
+    if (ok) hot(x + 18, cy, 200, 42, 'travel', sel.id);
     cy += 58;
     if (sel.id === 'throne' && !isThroneOpen()) {
       g.fillStyle = '#c9a7ff';
@@ -518,6 +430,9 @@ function drawSiteModal(g) {
   const x = 200, y = 110, w = 880, h = 470;
   g.fillStyle = 'rgba(4, 6, 18, 0.72)';
   g.fillRect(0, 56, VIEW_W, 600);
+  /* Backdrop hotspot (pushed after the map hotspots, before the modal's own
+     buttons): clicks on the modal art/dimming never reach the map behind it. */
+  hot(0, 56, VIEW_W, 664, 'backdrop', null);
   g.fillStyle = '#0d1230';
   g.strokeStyle = '#5f7fc9';
   g.lineWidth = 2;
@@ -553,6 +468,7 @@ function drawDecode(g, now) {
   const x = 240, y = 100, w = 800, h = 500;
   g.fillStyle = 'rgba(4, 6, 18, 0.8)';
   g.fillRect(0, 0, VIEW_W, VIEW_H);
+  hot(0, 56, VIEW_W, 664, 'backdrop', null);
   g.fillStyle = '#0d1230';
   g.strokeStyle = '#e8b34b';
   g.lineWidth = 2;
@@ -565,6 +481,9 @@ function drawDecode(g, now) {
   g.fillStyle = '#9fb4e8';
   g.font = '13px system-ui, sans-serif';
   g.fillText('motif ' + sys.fragment.motif.toUpperCase() + '  ·  the ancient glyphs answer only in order', x + 36, y + 74);
+  g.fillStyle = '#e8b34b';
+  g.font = 'bold 13px system-ui, sans-serif';
+  g.fillText('Attempts: ' + d.attempts + '  ·  a wrong glyph costs 1 fuel', x + 36, y + 98);
   const gy = y + 130;
   for (let i = 0; i < 4; i++) {
     const gx = x + 60 + i * 180;
@@ -620,6 +539,7 @@ function drawBoard(g) {
   const x = 90, y = 80, w = 1100, h = 560;
   g.fillStyle = 'rgba(4, 6, 18, 0.82)';
   g.fillRect(0, 0, VIEW_W, VIEW_H);
+  hot(0, 56, VIEW_W, 664, 'backdrop', null);
   g.fillStyle = '#0d1230';
   g.strokeStyle = '#e8b34b';
   g.lineWidth = 2;
@@ -634,13 +554,38 @@ function drawBoard(g) {
   g.fillText('Click two decoded relics to test a link. Correct links reveal the story.', x + 30, y + 70);
   const frags = SYSTEMS.filter(function (s) { return s.fragment; });
   const centers = {};
+  const rects = [];
+  for (let i = 0; i < frags.length; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const cx = x + 60 + col * 350;
+    const cy = y + 110 + row * 150;
+    centers[frags[i].id] = { x: cx + 155, y: cy + 60 };
+    rects.push({ x: cx, y: cy, w: 310, h: 120 });
+  }
+  function inAnyCard(px, py) {
+    for (const r of rects) {
+      if (px > r.x - 4 && px < r.x + r.w + 4 && py > r.y - 4 && py < r.y + r.h + 4) return true;
+    }
+    return false;
+  }
+  /* Link lines FIRST, so the cards cover the line middles instead of the
+     lines striking through card text. */
+  g.strokeStyle = '#5fe8a8';
+  g.lineWidth = 3;
+  for (const key of state.links) {
+    const parts = key.split('+');
+    const a = centers[parts[0]];
+    const b = centers[parts[1]];
+    if (!a || !b) continue;
+    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+  }
   for (let i = 0; i < frags.length; i++) {
     const col = i % 3;
     const row = Math.floor(i / 3);
     const cx = x + 60 + col * 350;
     const cy = y + 110 + row * 150;
     const cw = 310, ch = 120;
-    centers[frags[i].id] = { x: cx + cw / 2, y: cy + ch / 2 };
     const got = hasRelic(frags[i].id);
     const picked = state.boardPick === frags[i].id;
     g.fillStyle = picked ? 'rgba(232, 179, 75, 0.3)' : (got ? 'rgba(38, 52, 96, 0.95)' : 'rgba(20, 26, 54, 0.8)');
@@ -660,25 +605,47 @@ function drawBoard(g) {
     g.fillText(got ? frags[i].name : 'travel there to investigate', cx + 78, cy + 82);
     if (got) hot(cx, cy, cw, ch, 'boardPick', frags[i].id);
   }
-  g.strokeStyle = '#5fe8a8';
-  g.lineWidth = 3;
+  /* LINKED labels LAST, offset perpendicular to each line into the gaps
+     between cards — never centred on a card. */
+  g.fillStyle = '#5fe8a8';
+  g.font = 'bold 13px system-ui, sans-serif';
+  g.textAlign = 'center';
   for (const key of state.links) {
     const parts = key.split('+');
     const a = centers[parts[0]];
     const b = centers[parts[1]];
     if (!a || !b) continue;
-    g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
-    g.fillStyle = '#5fe8a8';
-    g.font = 'bold 13px system-ui, sans-serif';
-    g.textAlign = 'center';
-    g.fillText('LINKED', (a.x + b.x) / 2, (a.y + b.y) / 2 - 8);
-    g.textAlign = 'left';
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const px = -(b.y - a.y) / len;
+    const py = (b.x - a.x) / len;
+    const cands = [
+      [mx + px * 34, my + py * 34],
+      [mx - px * 34, my - py * 34],
+      [a.x + (b.x - a.x) * 0.25 + px * 28, a.y + (b.y - a.y) * 0.25 + py * 28],
+      [a.x + (b.x - a.x) * 0.75 + px * 28, a.y + (b.y - a.y) * 0.75 + py * 28],
+      [a.x + (b.x - a.x) * 0.25 - px * 28, a.y + (b.y - a.y) * 0.25 - py * 28],
+      [a.x + (b.x - a.x) * 0.75 - px * 28, a.y + (b.y - a.y) * 0.75 - py * 28],
+    ];
+    let spot = cands[0];
+    for (const c of cands) {
+      if (!inAnyCard(c[0], c[1])) { spot = c; break; }
+    }
+    g.fillText('LINKED', spot[0], spot[1]);
   }
+  g.textAlign = 'left';
   let by = y + 420;
   g.fillStyle = '#ffd27a';
   g.font = 'bold 14px system-ui, sans-serif';
   g.fillText(state.boardMessage, x + 30, by);
   by += 26;
+  if (state.boardAttempts > 0) {
+    g.fillStyle = '#8fa3d8';
+    g.font = '13px system-ui, sans-serif';
+    g.fillText('Wrong links tried: ' + state.boardAttempts + ' (no fuel cost)', x + 30, by);
+    by += 22;
+  }
   if (state.lastBeat) {
     wrapText(g, state.lastBeat, x + 30, by, w - 60, 20, 'italic 14px Georgia, serif', '#dbe4ff');
   }
@@ -717,7 +684,7 @@ function drawTitle(g, now) {
   hot(490, 410, 300, 44, 'help', null);
   g.fillStyle = '#8fa3d8';
   g.font = '13px system-ui, sans-serif';
-  g.fillText('Mouse + keyboard  ·  30 expedition days  ·  100 fuel  ·  no save needed, one sitting', 640, 500);
+  g.fillText('Mouse + keyboard  ·  ' + START_DAYS + ' expedition days  ·  100 fuel  ·  no save needed, one sitting', 640, 500);
   g.fillText('An original game — art, names and story made for this expedition.', 640, 524);
   g.textAlign = 'left';
 }
@@ -725,6 +692,7 @@ function drawTitle(g, now) {
 function drawHelp(g) {
   g.fillStyle = 'rgba(4, 6, 18, 0.85)';
   g.fillRect(0, 0, VIEW_W, VIEW_H);
+  hot(0, 56, VIEW_W, 664, 'backdrop', null);
   const x = 340, y = 130, w = 600, h = 460;
   g.fillStyle = '#0d1230';
   g.strokeStyle = '#5f7fc9';
@@ -737,16 +705,16 @@ function drawHelp(g) {
   g.fillText('HOW TO PLAY', x + 30, y + 48);
   const lines = [
     'Click a star system to inspect it, then TRAVEL along a route.',
-    'Each jump costs fuel and 1 expedition day. You have 30 days.',
+    'Each jump costs fuel and 1 expedition day. You have ' + START_DAYS + ' days.',
     'Tick USE SLINGSHOT when a route passes the Maw of Aurel:',
     'the arc bends past the black hole and the fuel cost drops.',
     'At a relic site, INVESTIGATE then DECODE: repeat the glyph',
-    'sequence to unlock the fragment. Wrong glyphs reset it.',
+    'sequence to unlock the fragment. Wrong glyphs reset it and cost 1 fuel.',
     'Press B to open the mystery board. Link two fragments that',
     'share a motif — three true links reveal the Builders\u2019 story.',
     'Decode all 6 relics and complete the board to open the',
     'Silent Throne and learn the truth. Refuel at Helios Gate.',
-    'Keys: 1-9 select system · B board · H help · R restart · Esc back.',
+    'Keys: 1-9 select system · B board · H help · R restart (press twice) · Esc back.',
   ];
   let cy = y + 92;
   for (const ln of lines) {
@@ -773,10 +741,15 @@ function drawWin(g) {
   wrapText(g, ENDING_STORY, 240, 230, 800, 28, 'italic 18px Georgia, serif', '#eaf0ff');
   g.fillStyle = '#dbe4ff';
   g.font = '15px system-ui, sans-serif';
-  g.fillText('Expedition finished in ' + (30 - state.daysLeft) + ' days, with ' + state.fuel + ' fuel to spare.', 640, 420);
+  g.fillText('Expedition finished in ' + (START_DAYS - state.daysLeft) + ' days, with ' + state.fuel + ' fuel to spare.', 640, 420);
   g.fillText('Thank you for playing Starlight Relics.', 640, 448);
   drawButton(g, 490, 500, 300, 52, 'PLAY AGAIN  (R)', true, true);
   hot(490, 500, 300, 52, 'restart', null);
+  if (state.restartArmedUntil > performance.now()) {
+    g.fillStyle = '#ffd27a';
+    g.font = 'bold 14px system-ui, sans-serif';
+    g.fillText('Press R again to confirm restart', 640, 576);
+  }
   g.textAlign = 'left';
 }
 
@@ -794,6 +767,11 @@ function drawOver(g) {
   g.fillText('Relics found: ' + relicCount() + '/6  ·  board links: ' + state.links.length + '/3', 640, 420);
   drawButton(g, 490, 480, 300, 52, 'TRY AGAIN  (R)', true, true);
   hot(490, 480, 300, 52, 'restart', null);
+  if (state.restartArmedUntil > performance.now()) {
+    g.fillStyle = '#ffd27a';
+    g.font = 'bold 14px system-ui, sans-serif';
+    g.fillText('Press R again to confirm restart', 640, 556);
+  }
   g.textAlign = 'left';
 }
 

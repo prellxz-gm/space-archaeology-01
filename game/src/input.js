@@ -6,8 +6,28 @@ import { SYSTEMS } from './config.js';
 import { hotspots } from './render.js';
 import { ensureAudio, playBlip, playChime } from './audio.js';
 
+function modalOpen() {
+  return state.siteOpen || state.screen === 'decode' || state.screen === 'board' || state.helpOpen;
+}
+
 export function dispatchAction(action, data) {
   ensureAudio();
+  if (action === 'backdrop' || action === 'noop') {
+    /* Modal backdrop: swallows the click so it never reaches the map. */
+    return;
+  }
+  /* Map actions only live on the bare map screen: while a modal (site, decode,
+     board, help) is open, clicks behind it are dead — the backdrop hotspot
+     already swallows most of them, this is the second line of defence. */
+  if ((action === 'select' || action === 'travel' || action === 'slingshot' ||
+      action === 'refuel' || action === 'investigate') &&
+      (state.screen !== 'map' || modalOpen())) {
+    return;
+  }
+  if (action === 'board' && (state.screen === 'decode' || state.helpOpen)) {
+    /* The HUD "B" button is dead during decode; keyboard 'b' already is. */
+    return;
+  }
   if (action === 'start') {
     playChime(state.muted);
     startExpedition();
@@ -55,6 +75,21 @@ export function dispatchAction(action, data) {
   }
 }
 
+function armRestart() {
+  /* First R arms the restart and shows the hint; a second R within ~3s
+     confirms it. A lone R never wipes an expedition by accident. */
+  const now = performance.now();
+  if (state.restartArmedUntil > now) {
+    state.restartArmedUntil = 0;
+    restartExpedition();
+    playBlip(440, 0.1, state.muted);
+  } else {
+    state.restartArmedUntil = now + 3000;
+    state.hint = 'Press R again within 3 seconds to restart the expedition.';
+    playBlip(330, 0.08, state.muted);
+  }
+}
+
 export function attachInput(canvas) {
   canvas.addEventListener('click', function (ev) {
     const rect = canvas.getBoundingClientRect();
@@ -63,7 +98,6 @@ export function attachInput(canvas) {
     for (let i = hotspots.length - 1; i >= 0; i--) {
       const h = hotspots[i];
       if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) {
-        if (h.action === 'button') continue;
         dispatchAction(h.action, h.data);
         return;
       }
@@ -73,26 +107,27 @@ export function attachInput(canvas) {
     const k = ev.key.toLowerCase();
     if (k >= '1' && k <= '9') {
       const sys = SYSTEMS[Number(k) - 1];
-      if (sys && state.screen === 'map') {
-        selectSystem(sys.id);
-        state.siteOpen = false;
-      }
+      if (sys) dispatchAction('select', sys.id);
     } else if (k === 'b') {
-      if (state.screen === 'map') { state.screen = 'board'; state.siteOpen = false; }
-      else if (state.screen === 'board') state.screen = 'map';
+      if (state.screen === 'map') dispatchAction('board', null);
+      else if (state.screen === 'board') dispatchAction('closeBoard', null);
     } else if (k === 'h') {
-      state.helpOpen = !state.helpOpen;
+      dispatchAction('help', null);
     } else if (k === 'r') {
-      if (state.screen === 'win' || state.screen === 'over' || state.screen === 'map') restartExpedition();
+      if (state.screen === 'win' || state.screen === 'over' || state.screen === 'map') {
+        ensureAudio();
+        armRestart();
+      }
     } else if (k === 'escape') {
-      if (state.helpOpen) state.helpOpen = false;
+      if (state.helpOpen) dispatchAction('closeHelp', null);
       else if (state.screen === 'board' || state.screen === 'decode') {
-        if (state.screen === 'decode') closeDecode();
-        else state.screen = 'map';
-      } else state.siteOpen = false;
+        if (state.screen === 'decode') dispatchAction('closeDecode', null);
+        else dispatchAction('closeBoard', null);
+      } else dispatchAction('closeSite', null);
     } else if (k === 'enter') {
-      if (state.screen === 'title') startExpedition();
-      else if (state.selected && state.screen === 'map') beginTravel(state.selected);
+      if (state.screen === 'title') dispatchAction('start', null);
+      else if (state.selected && state.screen === 'map') dispatchAction('travel', state.selected);
+      else if (state.screen === 'map') state.hint = 'Select a system first — click one, or press keys 1-9.';
     }
   });
 }

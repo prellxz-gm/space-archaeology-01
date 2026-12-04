@@ -6,7 +6,7 @@ import {
 import { baseFuelCost, slingshotFuelCost, slingshotAvailable, neighboursOf } from './galaxy.js';
 import { newDecodePuzzle, decodeGlyphClicked } from './decode.js';
 import { linkKey, findBeatForPair, boardComplete, canOpenThrone } from './board.js';
-import { mulberry32 } from './random.js';
+import { mulberry32, hashString } from './random.js';
 
 export const state = {
   screen: 'title',
@@ -24,6 +24,9 @@ export const state = {
   decode: null,
   decodeFlashAt: 0,
   boardPick: null,
+  boardAttempts: 0,
+  restartArmedUntil: 0,
+  helpOpen: false,
   boardMessage: 'Link fragments that share a motif to reveal the story.',
   log: ['Expedition launched from Helios Gate. Chart the galaxy, decode six relics.'],
   hint: 'Click a star system to inspect it. Keys 1-9 select, B opens the mystery board.',
@@ -83,7 +86,14 @@ export function travelCostTo(id) {
 
 export function beginTravel(id) {
   if (state.traveling) return false;
-  if (!areLinked(state.current, id)) return false;
+  if (id === state.current) {
+    state.hint = 'You are already at ' + systemById(id).name + '. Pick a neighbouring system to travel.';
+    return false;
+  }
+  if (!areLinked(state.current, id)) {
+    state.hint = 'No direct route from ' + systemById(state.current).name + ' to ' + systemById(id).name + '. Travel via a neighbouring system.';
+    return false;
+  }
   if (id === 'throne' && !isThroneOpen()) {
     state.hint = 'The Silent Throne is sealed. Decode all six relics and complete the board.';
     logLine('The Throne refuses to open — the board is incomplete.');
@@ -101,7 +111,6 @@ export function beginTravel(id) {
   state.screen = 'map';
   state.siteOpen = false;
   logLine('Jumping to ' + systemById(id).name + (state.traveling.slingshot ? ' — slingshot past the Maw, fuel saved.' : '.') + ' Fuel -' + cost + '.');
-  checkEndConditions();
   return true;
 }
 
@@ -111,26 +120,33 @@ export function finishTravel() {
   state.selected = dest;
   state.traveling = null;
   state.siteOpen = true;
+  if (dest !== 'ember') state.emberRefuelUsed = false;
   const sys = systemById(dest);
+  if (dest === 'throne') {
+    winExpedition();
+    return;
+  }
   if (sys.fragment && !hasRelic(dest)) {
     state.hint = 'A relic sleeps here. INVESTIGATE, then decode its glyphs.';
-  } else if (dest === 'throne') {
-    winExpedition();
   } else if (dest === 'helios') {
-    state.hint = 'Helios Gate. REFUEL is free here.';
+    state.hint = 'Helios Gate. REFUEL here — a full tank costs 1 day.';
   } else if (dest === 'ember') {
     state.hint = 'Ember Reach. A fuel cache orbits in the rings — REFUEL once per visit.';
   } else {
     state.hint = sys.blurb;
   }
   logLine('Arrived at ' + sys.name + '.');
+  /* End conditions are judged on arrival, never mid-jump: a Throne arrival
+     above already won, and 0 fuel is survivable at a refuel system. */
+  checkEndConditions(dest);
 }
 
 export function refuel() {
   if (state.current === 'helios') {
     state.fuel = MAX_FUEL;
-    logLine('Tanks refilled at Helios Gate. Fuel 100.');
-    state.hint = 'Tanks full. Pick your next system.';
+    state.daysLeft -= 1;
+    logLine('Tanks refilled at Helios Gate. Fuel 100. The detour costs 1 day.');
+    state.hint = 'Tanks full, but a day is gone. Pick your next system.';
     return true;
   }
   if (state.current === 'ember' && !state.emberRefuelUsed) {
@@ -145,7 +161,10 @@ export function refuel() {
 export function startDecode() {
   const sys = systemById(state.current);
   if (!sys || !sys.fragment || hasRelic(state.current)) return false;
-  state.decode = newDecodePuzzle(mulberry32(1000 + state.current.length * 77 + relicCount() * 13));
+  /* Per-run random seed, mixed with the system id: two systems never share a
+     sequence, and no two runs play the same puzzle. */
+  const seed = (Math.floor(Math.random() * 2147483647) ^ hashString(state.current)) >>> 0;
+  state.decode = newDecodePuzzle(mulberry32(seed));
   state.screen = 'decode';
   state.decodeFlashAt = performance.now() + 400;
   return true;
@@ -169,7 +188,13 @@ export function updateDecodeFlash(now) {
 export function clickDecodeGlyph(glyph) {
   const d = state.decode;
   if (!d || d.phase !== 'enter') return;
+  const attemptsBefore = d.attempts;
   decodeGlyphClicked(d, glyph);
+  if (d.attempts > attemptsBefore) {
+    /* A wrong glyph costs 1 fuel — guessing has a price. */
+    state.fuel = Math.max(0, state.fuel - 1);
+    logLine('Wrong glyph — the sequence resets. Fuel -1.');
+  }
   if (d.phase === 'watch' && !d.solved) {
     state.decodeFlashAt = performance.now() + 600;
   }
@@ -223,7 +248,9 @@ export function pickBoardFragment(id) {
       state.boardMessage = 'Those two are already linked.';
     }
   } else {
-    state.boardMessage = 'No resonance — those fragments share no motif. Try another pairing.';
+    /* Wrong pairing: shake, count the attempt, no fuel cost. */
+    state.boardAttempts += 1;
+    state.boardMessage = 'No resonance — those fragments share no motif. Try another pairing. (Wrong links: ' + state.boardAttempts + ')';
     state.shakeUntil = performance.now() + 350;
   }
   state.boardPick = null;
@@ -235,13 +262,15 @@ export function winExpedition() {
   logLine('The Silent Throne opens. The truth of the vanished Builders is yours.');
 }
 
-export function checkEndConditions() {
+export function checkEndConditions(dest) {
   if (state.won || state.over) return;
   if (state.daysLeft <= 0) {
     state.over = true;
     state.overReason = 'The expedition ran out of days. The galaxy keeps its secrets — for now.';
     state.screen = 'over';
-  } else if (state.fuel <= 0) {
+  } else if (state.fuel <= 0 && dest !== 'helios' && dest !== 'ember') {
+    /* 0 fuel ends the run only away from a refuel system: arriving at Helios
+       Gate or Ember Reach on empty tanks is survivable — refuel there. */
     state.over = true;
     state.overReason = 'Fuel exhausted, drifting between the stars. The expedition ends here.';
     state.screen = 'over';
@@ -249,17 +278,17 @@ export function checkEndConditions() {
 }
 
 export function restartExpedition() {
-  const keepLog = state.log;
   Object.assign(state, {
     screen: 'title', fuel: START_FUEL, daysLeft: START_DAYS, relics: [], links: [],
     revealedBeats: [], current: 'helios', selected: null, slingshot: false, traveling: null,
-    travelT: 0, siteOpen: false, decode: null, boardPick: null, won: false, over: false,
-    overReason: '', emberRefuelUsed: false, flashGlyph: null, lastBeat: '',
+    travelT: 0, siteOpen: false, decode: null, boardPick: null, boardAttempts: 0,
+    restartArmedUntil: 0, helpOpen: false, particles: [], shakeUntil: 0, decodeFlashAt: 0,
+    flashGlyph: null, flashUntil: 0, won: false, over: false,
+    overReason: '', emberRefuelUsed: false, lastBeat: '',
     boardMessage: 'Link fragments that share a motif to reveal the story.',
     hint: 'Click a star system to inspect it. Keys 1-9 select, B opens the mystery board.',
   });
   state.log = ['Expedition relaunched from Helios Gate.'];
-  void keepLog;
 }
 
 export function burstParticles(x, y, n) {

@@ -5,7 +5,7 @@ export const VIEW_W = 1280;
 export const VIEW_H = 720;
 export const START_FUEL = 100;
 export const MAX_FUEL = 100;
-export const START_DAYS = 30;
+export const START_DAYS = 22;
 export const RELIC_TOTAL = 6;
 
 export const SYSTEMS = [

@@ -30,7 +30,7 @@ export function distancePointToSegment(px, py, ax, ay, bx, by) {
 export function slingshotAvailable(a, b) {
   if (a.id === 'maw' || b.id === 'maw') return true;
   const maw = systemById('maw');
-  return distancePointToSegment(maw.x, maw.y, a.x, a.y, b.x, b.y) < 260;
+  return distancePointToSegment(maw.x, maw.y, a.x, a.y, b.x, b.y) < 120;
 }
 
 export function slingshotControlPoint(a, b) {
