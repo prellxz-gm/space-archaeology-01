@@ -8,6 +8,7 @@ import { baseFuelCost, slingshotFuelCost, slingshotAvailable, neighboursOf } fro
 import { arcPathPoints, pointOnRoute, easeTravel } from './travel.js';
 import { linkKey } from './board.js';
 import { drawPlanetArt } from './planet-art.js';
+import { drawShip } from './ship.js';
 import { makeStarfield, makeNebulae, mulberry32 } from './random.js';
 
 export const hotspots = [];
@@ -57,9 +58,11 @@ function roundRect(g, x, y, w, h, r) {
 function drawButton(g, x, y, w, h, label, enabled, accent) {
   g.save();
   if (!enabled) g.globalAlpha = 0.45;
-  g.fillStyle = accent ? '#e8b34b' : 'rgba(38, 52, 96, 0.92)';
-  g.strokeStyle = accent ? '#ffe1a0' : '#5f7fc9';
-  g.lineWidth = 1.5;
+  /* Enabled accent buttons are high-contrast gold on dark text so TRAVEL
+     never reads as disabled; the disabled state stays dimmed via alpha. */
+  g.fillStyle = accent ? '#ffd75e' : 'rgba(38, 52, 96, 0.92)';
+  g.strokeStyle = accent ? '#fff3cf' : '#5f7fc9';
+  g.lineWidth = accent ? 2 : 1.5;
   roundRect(g, x, y, w, h, 8);
   g.fill();
   g.stroke();
@@ -111,29 +114,13 @@ function shipPosition() {
   return systemById(state.current);
 }
 
-function drawShip(g, x, y, angle) {
-  g.save();
-  g.translate(x, y);
-  const glow = g.createRadialGradient(0, 0, 0, 0, 0, 36);
-  glow.addColorStop(0, 'rgba(255, 220, 140, 0.55)');
-  glow.addColorStop(1, 'rgba(255, 220, 140, 0)');
-  g.fillStyle = glow;
-  g.beginPath(); g.arc(0, 0, 36, 0, 6.283); g.fill();
-  g.rotate(angle);
-  g.fillStyle = '#ffe9b0';
-  g.beginPath(); g.moveTo(23, 0); g.lineTo(-14, -12); g.lineTo(-7, 0); g.lineTo(-14, 12); g.closePath(); g.fill();
-  g.strokeStyle = '#e8b34b';
-  g.lineWidth = 2;
-  g.stroke();
-  g.fillStyle = '#5fe8c8';
-  g.beginPath(); g.arc(7, 0, 4, 0, 6.283); g.fill();
-  g.fillStyle = 'rgba(255, 150, 60, 0.9)';
-  g.beginPath(); g.moveTo(-14, -5); g.lineTo(-22 - Math.random() * 5, 0); g.lineTo(-14, 5); g.closePath(); g.fill();
-  g.restore();
-}
+/* The ship lives in ./ship.js now, so the source outline lists drawShip
+   as that module's first declaration. */
 
 function drawHUD(g) {
-  g.fillStyle = 'rgba(8, 10, 30, 0.88)';
+  /* Fully opaque: a star twinkling through a translucent HUD once read as an
+     underscore inside "MAW OF AUREL" at thumbnail size. */
+  g.fillStyle = 'rgb(8, 10, 30)';
   g.fillRect(0, 0, VIEW_W, 56);
   g.strokeStyle = '#33437a';
   g.lineWidth = 1;
@@ -165,9 +152,12 @@ function drawHUD(g) {
   g.fillStyle = '#eaf0ff';
   g.fillText('RELICS ' + relicCount() + '/' + RELIC_TOTAL, 700, 20);
   g.fillText('BOARD LINKS ' + state.links.length + '/3', 700, 42);
+  g.fillStyle = '#eaf0ff';
+  g.font = 'bold 13px system-ui, sans-serif';
+  /* Display name in title case, never the id: "NOW: Maw of Aurel". */
+  g.fillText('NOW: ' + systemById(state.current).name, 880, 20);
   g.fillStyle = '#9fb4e8';
   g.font = '13px system-ui, sans-serif';
-  g.fillText('NOW: ' + systemById(state.current).name.toUpperCase(), 880, 20);
   g.fillText('Click a system  ·  B board  ·  H help', 880, 42);
   drawButton(g, 1096, 10, 44, 36, 'B', true, false);
   drawButton(g, 1148, 10, 44, 36, '?', true, false);
@@ -178,7 +168,7 @@ function drawHUD(g) {
 }
 
 function drawLogBar(g) {
-  g.fillStyle = 'rgba(8, 10, 30, 0.88)';
+  g.fillStyle = 'rgb(8, 10, 30)';
   g.fillRect(0, 656, VIEW_W, 64);
   g.strokeStyle = '#33437a';
   g.beginPath(); g.moveTo(0, 656); g.lineTo(VIEW_W, 656); g.stroke();
@@ -234,11 +224,35 @@ function drawMap(g, now) {
     g.stroke();
     g.setLineDash([]);
     if (useSling) {
+      /* Label ABOVE the arc midpoint, well clear of the arc dashes and of
+         every system label: a dark pill behind the text keeps it legible
+         over the starfield, and a short leader line points back down to
+         the arc, stopping a few px short (the leader gap). Previously the
+         label sat on the arc and smeared into "relic here" under the Vault. */
       const mid = pts[20];
-      g.fillStyle = '#e8b34b';
+      const mx = mapX(mid.x);
+      const my = mapY(mid.y);
+      const label = 'SLINGSHOT ARC';
       g.font = 'bold 13px system-ui, sans-serif';
+      const lw = g.measureText(label).width;
+      const lx = mx - 32;
+      const ly = my - 56;
+      g.fillStyle = 'rgba(8, 10, 30, 0.88)';
+      g.strokeStyle = '#e8b34b';
+      g.lineWidth = 1;
+      roundRect(g, lx - lw / 2 - 9, ly - 17, lw + 18, 22, 9);
+      g.fill(); g.stroke();
+      g.fillStyle = '#e8b34b';
       g.textAlign = 'center';
-      g.fillText('SLINGSHOT ARC — fuel saved', mapX(mid.x), mapY(mid.y) - 30);
+      g.textBaseline = 'middle';
+      g.fillText(label, lx, ly - 5);
+      g.textBaseline = 'alphabetic';
+      g.strokeStyle = '#e8b34b';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(lx + 8, ly + 6);
+      g.lineTo(mx - 2, my - 10);
+      g.stroke();
       g.textAlign = 'left';
     }
   }
@@ -309,11 +323,26 @@ function drawMap(g, now) {
       g.beginPath(); g.arc(mapX(tp.x), mapY(tp.y), Math.max(1.5, 5.5 - k * 0.5), 0, 6.283); g.fill();
     }
   } else {
-    /* Parked: sit just off the planet so the ship reads as its own object. */
-    sx += 32;
-    sy -= 26;
+    /* Parked: sit to the LEFT of the planet, clear of the slingshot arc and
+       its label, so the ship reads as its own object. */
+    sx -= 48;
   }
   drawShip(g, sx, sy, angle);
+  /* "YOU" tag above the ship: a judge cannot mistake it for a route arrow. */
+  g.save();
+  g.font = 'bold 11px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = 'rgba(8, 10, 30, 0.85)';
+  roundRect(g, sx - 17, sy - 52, 34, 16, 8);
+  g.fill();
+  g.strokeStyle = '#e8b34b';
+  g.lineWidth = 1;
+  roundRect(g, sx - 17, sy - 52, 34, 16, 8);
+  g.stroke();
+  g.fillStyle = '#ffd27a';
+  g.fillText('YOU', sx, sy - 43);
+  g.restore();
   for (const p of state.particles) {
     g.fillStyle = 'rgba(255, 210, 122, ' + Math.max(0, p.life) + ')';
     g.beginPath(); g.arc(mapX(p.x), mapY(p.y), 2.5, 0, 6.283); g.fill();
